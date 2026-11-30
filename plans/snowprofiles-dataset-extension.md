@@ -17,7 +17,7 @@ The goal of this project is to extend the current snowprofiles dataset hosted on
         2025-2026/
             ...
 - The Research, Data Exploration, QC steps might be needed for each new year added.
-- a PR will be made after the QC step
+- a PR will be made after the QC step (done as two PRs, see Status; the first PR #3 was closed)
 - Raw data are stored here : C:\Users\PaulBillecocq\OneDrive - HOROS\Documents\UdS\Data-terrain\Avalanche\Rogers Pass March 2025-2026
 
 # Open questions
@@ -30,7 +30,28 @@ We are yet undecided yet on how the /dataset folder should be organized concerni
 - Normal update = upload the new data folder + the new README.txt. The first extension (flat -> per-period layout) uploads the whole `frdr_data/` with Globus "delete files absent from source".
 - The 2025-2026 analysis on remote branch `rogerspass-2025-2026/scope-research-qc` (commit 44e55ec, separate-collection exercise) can be reused as input for Research / Explore / QC, re-run under the new instructions.
 
-# Status (2026-10-02, branch `snowprofiles-dataset-extension`)
+# Current status (2026-11-30)
+
+Steps 0-4 are done. Work is on branch `feat/rogers-pass-v2-extension`. The first PR (#3, branch `snowprofiles-dataset-extension`) was closed on purpose because it had no `DATA_PREPARATION.md` update and gave the reviewer too little guidance. That branch is kept on the remote for reference. It was replaced by two PRs, each with its own reviewer:
+
+| PR | Branch | Base | For | Content |
+|---|---|---|---|---|
+| #4 tooling | `feat/extension-workflow-tooling` | `main` | technical reviewer | extension instructions (`steps/extension.md`), Globus fix, pyqt5 pin, `DATA_PREPARATION.md` as a living per-period document, PR template |
+| #5 data | `feat/rogers-pass-v2-extension` | the tooling branch (stacked) | researcher | Steps 0-4 dataset work, projected 2025-2026 section of `DATA_PREPARATION.md`, 15 questions |
+
+- The tooling PR is a one-off for this first extension. A future dataset normally needs only a data PR, using the instructions already in `main`.
+- #5 is stacked on #4 only because this dataset needs the new instructions and fixes. GitHub should retarget #5 to `main` when a human merges #4; do not delete the tooling branch before that. Claude never merges.
+- New practices used here for the first time: at the end of Step 4, `DATA_PREPARATION.md` is projected for Step 5 (status Projected, one section per period, v1 report kept as "2024-2025 Published"); the PR description shows pipeline position, files to review with status and confirmation step, and numbered questions. At the Step 4 review only `DATA_PREPARATION.md` is reviewed. README.txt and METADATA.yaml are reviewed at Step 7, and participants and v2 authors are asked at Step 6.
+- Step 4 QC: see `datasets/rogers_pass_snow_profiles/artifacts/2025-2026/qc_report.md`; its researcher questions are the 15 numbered questions in `DATA_PREPARATION.md` (section "Period 2025-2026").
+- Projected deposit: 490 of 567 raw files (77 excluded: 57 photos, 9 hazard PDFs, 3 templates, 7 empty files, 1 field-book index); v1 files move to `frdr_data/2024-2025/`.
+- The tag `rogers_pass_snow_profiles/v1` (on 453c4ad) is on the remote.
+
+Next:
+1. Wait for the researcher's answers to the 15 questions on PR #5 (contacts: J.-B. Madore and B. Imbach).
+2. Step 5 Data Preparation: restructure notebook (`notebooks/restructure_v1.ipynb`, checksum-verified), 2025-2026 preparation notebook, then turn the projected section into the actual record (remove the PROJECTED banner and its AGENT comment, status Prepared).
+3. Step 6 documentation (README, METADATA, participants and v2 authors, public summary of changes), Step 7 review round, Step 8 deposit as New Version.
+
+# Earlier status (2026-10-06, kept as history; superseded by the section above)
 Committed:
 - e39706d fix: pin pyqt5-qt5==5.15.2 (uv sync on Windows)
 - 47e7839 docs: extension instructions (steps/extension.md, AGENTS.md, frdr_metadata Globus fields, .gitignore published/, GLOBUS_CLIENT_ID in .env.example)
@@ -41,15 +62,14 @@ Step 0 Baseline — done (2026-10-06), see `datasets/rogers_pass_snow_profiles/a
 - utils/globus_transfer.py fixed for globus-sdk 4 and Windows GCP paths (/C/Users/...).
 - GCP needs the repo `datasets/` folder as a writable accessible folder.
 
-Steps 1-3 done (2026-10-06): tag `rogers_pass_snow_profiles/v1` on 453c4ad (local, not pushed); raw data in `raw_data/2025-2026/` (567 files, byte-identical to OneDrive `Field days/`; logistics files left out); scope c308779; research + exploration 83aa72d (`artifacts/2025-2026/`, `notebooks/data_exploration_2025-2026.ipynb`).
+Steps 1-3 done (2026-10-06): tag `rogers_pass_snow_profiles/v1` on 453c4ad (pushed later); raw data in `raw_data/2025-2026/` (567 files, byte-identical to OneDrive `Field days/`; logistics files left out); scope c308779; research + exploration 83aa72d (`artifacts/2025-2026/`, `notebooks/data_exploration_2025-2026.ipynb`).
 - `ka` = same K-band radar as v1 (serial 2010000058); radar clock wrong (2025-09 dates).
 - Rogers Pass site is at ~1303 m: elevation range now 1303-2125 m.
-- PR reviewer to complete/correct field participants and v2 authors (flag at Step 6); researcher contacts: J.-B. Madore and B. Imbach.
+- field participants and v2 authors are to be completed/confirmed by the researcher at Step 6 (not at the Step 4 review); researcher contacts: J.-B. Madore and B. Imbach.
 
-Next:
-1. Step 4 QC for 2025-2026 (issue list in `artifacts/2025-2026/data_exploration.md` §12), then PR after QC (as planned).
+Next (superseded): Step 4 QC then PR. Done, see the current status above.
 
 Points to follow up:
 - SnowScope is in v1 (319 files) but missing from the FRDR description and keywords — fix in v2 metadata.
 - `utils/frdr_metadata.py` decodes accented characters as U+FFFD — small bug to fix.
-- QC blockers from the 44e55ec exercise (A1 GopherButte stability copy, A2 dku counters 780-789, A3 empty Hermit SurfacePit2) still need researcher input (likely J.-B. Madore).
+- QC blockers (labels from the 2025-2026 QC report: A1 GopherButte sheets copied from Round Hill, A2 duplicated BHG sheet, A3 dual-Ku counters, A4 missing SMP files, A5 empty files) need researcher input; they are questions 1-5 in `DATA_PREPARATION.md`.
