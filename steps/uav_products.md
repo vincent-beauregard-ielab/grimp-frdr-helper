@@ -133,6 +133,8 @@ Always raise these questions (the curator answers, or leaves them as 🚩 for th
 
 **Projected `DATA_PREPARATION.md`:** list the Step 5 standard actions explicitly (COG conversion, renaming with the full old → new name table, footprints file, excluded curation evidence), so the curator and the researcher know what will happen before it happens.
 
+**Researcher review PR (end of Step 4).** As in the normal Step 4, this step ends with a PR that asks the researcher to review the projected `DATA_PREPARATION.md` (template "PR description — review round" in `AGENTS.md`). Its questions are the 🚩 items: the open questions carried from Scope ("Open questions for the researcher" in `artifacts/data_exploration.md`), the QC issues the curator could not settle, and the tile and naming questions above. Step 5 starts once the researcher has answered; unanswered questions that do not affect preparation (e.g. accuracy) may stay open until Step 7.
+
 ### 5. Data Preparation
 
 These actions are always applied. Before running them, summarize them to the curator (file mapping, expected sizes) as projected in `DATA_PREPARATION.md`.
@@ -172,7 +174,7 @@ Add these README sections (after METHODOLOGICAL INFORMATION, using the facts gat
 
 ### 7. Review
 
-Preflight adds these checks:
+The second researcher review PR, as in the normal Step 7: `README.txt`, `METADATA.yaml` and `DATA_PREPARATION.md`, with every remaining 🚩 item. Preflight adds these checks:
 
 - Every raster in `frdr_data/` is a COG (tiled, with overviews) and has a feature in `footprints.geojson`.
 - No file from `SURVEY_SETTINGS/` or `GNSS/`, and no `*.aux.xml`, is in `frdr_data/`.
