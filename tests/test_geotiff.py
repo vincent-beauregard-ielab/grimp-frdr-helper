@@ -10,7 +10,7 @@ import pytest
 import rasterio
 from rasterio.transform import from_origin
 
-from utils.geotiff import find_geotiffs, inventory
+from utils.geotiff import assert_same_pixels, find_geotiffs, inventory, to_cog
 
 EPSG_3413 = "EPSG:3413"  # polar stereographic north, used by the Cambridge Bay UAV products
 
@@ -119,3 +119,52 @@ def test_inventory_reports_whether_file_is_cloud_optimized(dem):
 def test_find_geotiffs_expands_folders_and_skips_other_files(tmp_path, dem, ortho):
     (tmp_path / "dem.tif.aux.xml").write_text("<PAMDataset/>")
     assert find_geotiffs([tmp_path]) == [dem, ortho]
+
+
+def test_to_cog_writes_a_cloud_optimized_copy(tmp_path):
+    data = np.arange(1024 * 1024, dtype="float32").reshape(1, 1024, 1024)
+    src = write_raster(tmp_path / "big_dem.tif", data, nodata=-9999)
+    row = inventory([to_cog(src, tmp_path / "big_dem_cog.tif")]).iloc[0]
+    assert row["tiled"]
+    assert row["overviews"] > 0
+    assert row["compression"] == "deflate"
+
+
+def test_to_cog_keeps_georeferencing_and_pixels(tmp_path, dem):
+    cog = to_cog(dem, tmp_path / "dem_cog.tif")
+    with rasterio.open(dem) as before, rasterio.open(cog) as after:
+        assert after.crs == before.crs
+        assert after.transform == before.transform
+        assert after.nodata == before.nodata
+        assert np.array_equal(after.read(), before.read())
+
+
+def test_to_cog_keeps_alpha_band(tmp_path):
+    data = np.full((4, 4, 4), 200, dtype="uint8")
+    src = write_raster(tmp_path / "rgba.tif", data, nodata=0, photometric="rgb", alpha="yes")
+    assert inventory([to_cog(src, tmp_path / "rgba_cog.tif")]).iloc[0]["alpha"]
+
+
+def test_to_cog_refuses_to_overwrite(tmp_path, dem):
+    existing = tmp_path / "existing.tif"
+    existing.write_text("keep me")
+    with pytest.raises(FileExistsError):
+        to_cog(dem, existing)
+    assert existing.read_text() == "keep me"
+
+
+def test_assert_same_pixels_rejects_changed_values(tmp_path, dem):
+    data = np.full((1, 4, 4), 20.0, dtype="float32")
+    data[0, :, :2] = -9999
+    data[0, 3, 3] = 21.0
+    changed = write_raster(tmp_path / "changed.tif", data, nodata=-9999)
+    with pytest.raises(ValueError, match="pixel values differ"):
+        assert_same_pixels(dem, changed)
+
+
+def test_assert_same_pixels_rejects_changed_georeferencing(tmp_path, dem):
+    data = np.full((1, 4, 4), 20.0, dtype="float32")
+    data[0, :, :2] = -9999
+    moved = write_raster(tmp_path / "moved.tif", data, nodata=-9999, origin=(0, 0))
+    with pytest.raises(ValueError, match="transform"):
+        assert_same_pixels(dem, moved)

@@ -3,6 +3,7 @@
 Used by the UAV products workflow (steps/uav_products.md). Command-line usage:
 
     uv run python -m utils.geotiff inventory path/to/DEM path/to/DOM --csv inventory.csv
+    uv run python -m utils.geotiff cog raw_data/DEM/dem.tif frdr_data/IMA_20260718_DEM.tif
 """
 
 from __future__ import annotations
@@ -11,15 +12,26 @@ import argparse
 import warnings
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import rasterio
 from rasterio.enums import ColorInterp
 from rasterio.errors import NodataShadowWarning
 from rasterio.io import DatasetReader
+from rasterio.shutil import copy as gdal_copy
+from rasterio.windows import Window
 
 # Longest side, in pixels, of the decimated mask used to estimate valid pixels.
 # Reading a full-resolution mask of a 36 000 x 36 000 DEM would be slow and memory-hungry.
 MASK_PREVIEW_SIDE_PX = 2048
+
+# Lossless COG creation options. DEFLATE + PREDICTOR compress without changing any value;
+# overviews (reduced-resolution copies used for fast display) are built by averaging.
+COG_OPTIONS = {"compress": "DEFLATE", "predictor": "YES", "overview_resampling": "AVERAGE", "bigtiff": "IF_SAFER"}
+
+# Number of rows compared at a time by `assert_same_pixels`, to keep memory low on large rasters
+# (512 rows of a 36 729-pixel-wide float32 DEM is about 75 MB).
+COMPARE_ROWS = 512
 
 
 def valid_percentage(dataset: DatasetReader) -> float:
@@ -36,7 +48,9 @@ def valid_percentage(dataset: DatasetReader) -> float:
     float
         Percentage of valid pixels, 0 to 100, rounded to 2 decimals. Computed on a
         decimated mask (at most MASK_PREVIEW_SIDE_PX per side), so it is an estimate
-        for large rasters and exact for small ones.
+        for large rasters and exact for small ones. The estimate can shift slightly
+        (a few hundredths of a percent) once a file has overviews, e.g. after `to_cog`;
+        use `assert_same_pixels` to prove two files are identical.
     """
     scale = max(dataset.width, dataset.height) / MASK_PREVIEW_SIDE_PX
     if scale > 1:
@@ -133,6 +147,66 @@ def find_geotiffs(paths: list[str | Path]) -> list[Path]:
     return found
 
 
+def assert_same_pixels(original: str | Path, copy: str | Path) -> None:
+    """Check that two rasters hold exactly the same georeferencing and pixel values.
+
+    Parameters
+    ----------
+    original : str or Path
+        The source raster.
+    copy : str or Path
+        The raster that must be an exact copy (e.g. its COG version).
+
+    Raises
+    ------
+    ValueError
+        If the CRS, transform, size, band count, data type, NoData value or any pixel differs.
+    """
+    with rasterio.open(original) as a, rasterio.open(copy) as b:
+        for name in ("crs", "transform", "width", "height", "count", "dtypes", "nodata"):
+            if getattr(a, name) != getattr(b, name):
+                raise ValueError(f"{Path(copy).name}: {name} differs from {Path(original).name}")
+        is_float = np.issubdtype(np.dtype(a.dtypes[0]), np.floating)
+        for row in range(0, a.height, COMPARE_ROWS):
+            window = Window(0, row, a.width, min(COMPARE_ROWS, a.height - row))
+            if not np.array_equal(a.read(window=window), b.read(window=window), equal_nan=is_float):
+                raise ValueError(f"{Path(copy).name}: pixel values differ from {Path(original).name} near row {row}")
+
+
+def to_cog(src: str | Path, dst: str | Path) -> Path:
+    """Copy a GeoTIFF to a lossless Cloud-Optimized GeoTIFF, then verify the copy.
+
+    A COG is an ordinary GeoTIFF stored as internal tiles with overviews, so GIS software
+    can open and zoom large files quickly. Pixel values, CRS and NoData are unchanged;
+    no reprojection or resampling of the full-resolution data takes place.
+
+    Parameters
+    ----------
+    src : str or Path
+        Source GeoTIFF (left untouched).
+    dst : str or Path
+        Output path. Must not exist yet.
+
+    Returns
+    -------
+    Path
+        The verified COG.
+
+    Raises
+    ------
+    FileExistsError
+        If `dst` already exists (outputs are never overwritten).
+    ValueError
+        If the COG does not match the source exactly (see `assert_same_pixels`).
+    """
+    dst = Path(dst)
+    if dst.exists():
+        raise FileExistsError(f"{dst} already exists; delete it first if you want to rebuild it")
+    gdal_copy(str(src), str(dst), driver="COG", **COG_OPTIONS)
+    assert_same_pixels(src, dst)
+    return dst
+
+
 def main() -> None:
     """Run the command-line interface (see the module docstring)."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -142,12 +216,18 @@ def main() -> None:
     inventory_cmd.add_argument("paths", nargs="+", help="GeoTIFF files or folders containing them.")
     inventory_cmd.add_argument("--csv", help="Also save the table to this CSV file.")
 
+    cog_cmd = commands.add_parser("cog", help="Convert one GeoTIFF to a verified lossless COG.")
+    cog_cmd.add_argument("src", help="Source GeoTIFF.")
+    cog_cmd.add_argument("dst", help="Output COG path (must not exist).")
+
     args = parser.parse_args()
     if args.command == "inventory":
         table = inventory(find_geotiffs(args.paths))
         print(table.to_string(index=False))
         if args.csv:
             table.to_csv(args.csv, index=False)
+    elif args.command == "cog":
+        print(f"Verified COG written: {to_cog(args.src, args.dst)}")
 
 
 if __name__ == "__main__":
