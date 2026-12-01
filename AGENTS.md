@@ -44,7 +44,7 @@ datasets/{id}/
 
 * **`papers/`** — Domain literature (PDFs) relevant to GRIMP research.
 
-* **`utils/`** — Python helper modules (e.g. `frdr_metadata.py` for fetching metadata from published FRDR datasets).
+* **`utils/`** — Python helper modules (e.g. `frdr_metadata.py` for fetching metadata from published FRDR datasets, `geotiff.py` for inspecting and preparing raster products). Tests live in `tests/` and run with `uv run pytest`.
 
 * **`scripts/`** — Project-wide utility scripts only. `jupyter_mcp.py` starts JupyterLab with the token expected by the MCP server. Dataset-specific scripts belong in `datasets/{id}/scripts/`.
 
@@ -106,6 +106,8 @@ Each dataset follows this pipeline. Detailed instructions for each step are in `
 
 When adding a new period (e.g. a new field season) to a dataset already published on FRDR, also follow [`steps/extension.md`](steps/extension.md): it adds a Baseline step (Step 0) and lists what changes in each step above.
 
+When the dataset is a drone survey (`dataset_type: uav_products` in `METADATA.yaml`: DEMs, orthomosaics), also follow [`steps/uav_products.md`](steps/uav_products.md): it lists the expected input folders and what changes in each step above. Datasets without `dataset_type` follow the steps unchanged.
+
 ## New dataset intake
 
 When the user says they want to archive a new dataset, guide them quickly toward Scope Definition. Do not assume they already know this repository structure or the FRDR workflow, but do not linger in explanation either: give just enough orientation to help them provide the dataset or the missing scope facts.
@@ -128,6 +130,8 @@ The first response should:
 7. Keep the tone practical and companionable. Avoid a terse checklist-only answer when the user is starting a workflow.
 
 Do not create or move files until the user provides enough information to identify the dataset and raw data location.
+
+If the dataset is a drone (UAV) survey, say so early and read [`steps/uav_products.md`](steps/uav_products.md) before Scope Definition: it requires `SURVEY_SETTINGS/` and `GNSS/` folders next to the product folders.
 
 ## Extending a published dataset
 

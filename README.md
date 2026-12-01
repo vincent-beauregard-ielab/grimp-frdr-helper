@@ -28,6 +28,7 @@ papers/             # Domain literature (PDFs)
 utils/              # Python helper modules (project-wide)
 scripts/            # Project-wide tooling only (e.g. jupyter_mcp.py)
 steps/              # Detailed instructions per workflow step
+tests/              # Automated tests (uv run pytest)
 plans/              # Project planning documents
 ```
 
@@ -53,6 +54,8 @@ Python dependencies are defined in `pyproject.toml` and managed by `uv`.
 - **pypdf** — PDF reading and manipulation (required by pdf skill)
 - **pdfplumber** — PDF text and table extraction (required by pdf skill)
 - **jupyter** — Notebook environment for reproducible analysis
+- **rasterio** — Read and write GeoTIFF rasters (bundles GDAL; used by `utils/geotiff.py`)
+- **pytest** (dev) — Test runner
 - **datalayer/jupyter-mcp-server** — MCP server for Jupyter integration with Claude Code
 
 Claude Code skills (`~/.claude/plugins/`):
@@ -103,6 +106,23 @@ uv run python utils/frdr_metadata.py datasets/example/METADATA.yaml
 
 This fetches structured metadata from the published FRDR record and can bootstrap `research.md` and `METADATA.yaml` for datasets that extend existing ones.
 
+### Inspect and prepare raster products (UAV surveys)
+
+`utils/geotiff.py` supports drone survey datasets (DEMs, orthomosaics; see `steps/uav_products.md`):
+
+```bash
+# Table of CRS, resolution, bands, NoData, compression, % valid pixels... one row per file
+uv run python -m utils.geotiff inventory datasets/{id}/raw_data/DEM datasets/{id}/raw_data/DOM --csv inventory.csv
+
+# Lossless conversion to Cloud-Optimized GeoTIFF, verified pixel by pixel
+uv run python -m utils.geotiff cog "datasets/{id}/raw_data/DOM/IMA 1.tif" datasets/{id}/frdr_data/orthomosaics/IMA_20260718_ortho_IMA01.tif
+
+# Bounding box of each file as a WGS 84 GeoJSON (its "bbox" gives the dataset extent)
+uv run python -m utils.geotiff footprints datasets/{id}/frdr_data datasets/{id}/frdr_data/footprints.geojson
+```
+
+The same functions (`inventory`, `to_cog`, `footprints`) can be imported in notebooks.
+
 ### Agent-assisted workflow
 
 Agent orchestration is defined in `AGENTS.md`, with detailed step instructions in `steps/`. Agents can:
@@ -113,6 +133,14 @@ Agent orchestration is defined in `AGENTS.md`, with detailed step instructions i
 - Run quality control checks on data files
 - Prepare deposit-ready data in `frdr_data/` via reproducible notebooks
 - Draft FRDR README files from the template
+
+## Tests
+
+```bash
+uv run pytest
+```
+
+Tests live in `tests/` and use small synthetic files, never real field data.
 
 ## Resources
 
