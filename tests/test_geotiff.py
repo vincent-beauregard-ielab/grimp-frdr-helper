@@ -1,0 +1,121 @@
+"""Tests for utils/geotiff.py, run with: uv run pytest
+
+Each test builds tiny GeoTIFFs on the fly, so no data file is needed.
+"""
+
+from pathlib import Path
+
+import numpy as np
+import pytest
+import rasterio
+from rasterio.transform import from_origin
+
+from utils.geotiff import find_geotiffs, inventory
+
+EPSG_3413 = "EPSG:3413"  # polar stereographic north, used by the Cambridge Bay UAV products
+
+
+def write_raster(
+    path: Path,
+    data: np.ndarray,
+    nodata: float,
+    crs: str = EPSG_3413,
+    pixel: float = 0.25,
+    origin: tuple[float, float] = (-1971759.75, -1136550.75),
+    **options,
+) -> Path:
+    """Write a small synthetic GeoTIFF.
+
+    Parameters
+    ----------
+    path : Path
+        Output file.
+    data : numpy.ndarray
+        Pixel values, shape (bands, rows, cols).
+    nodata : float
+        NoData value written in the file.
+    crs : str
+        Coordinate reference system.
+    pixel : float
+        Square pixel size in CRS units (m).
+    origin : tuple of float
+        (west, north) of the upper-left corner in CRS units (m).
+    **options
+        Extra GeoTIFF creation options (e.g. compress="deflate").
+
+    Returns
+    -------
+    Path
+        The written file.
+    """
+    bands, rows, cols = data.shape
+    profile = dict(
+        driver="GTiff", width=cols, height=rows, count=bands, dtype=data.dtype,
+        crs=crs, transform=from_origin(*origin, pixel, pixel), nodata=nodata, **options,
+    )
+    with rasterio.open(path, "w", **profile) as dst:
+        dst.write(data)
+    return path
+
+
+@pytest.fixture
+def dem(tmp_path):
+    """A 4x4 float DEM in metres where the left half is NoData (like lakes in a real DEM)."""
+    data = np.full((1, 4, 4), 20.0, dtype="float32")
+    data[0, :, :2] = -9999
+    return write_raster(tmp_path / "dem.tif", data, nodata=-9999, compress="deflate")
+
+
+@pytest.fixture
+def ortho(tmp_path):
+    """A 4x4 RGB orthomosaic with no NoData pixel."""
+    data = np.full((3, 4, 4), 120, dtype="uint8")
+    return write_raster(tmp_path / "ortho.tif", data, nodata=0, crs="EPSG:32613", pixel=0.5, origin=(500000, 7680000))
+
+
+def test_inventory_has_one_row_per_file(dem, ortho):
+    table = inventory([dem, ortho])
+    assert list(table["file"]) == ["dem.tif", "ortho.tif"]
+
+
+def test_inventory_reports_georeferencing(dem):
+    row = inventory([dem]).iloc[0]
+    assert row["crs"] == EPSG_3413
+    assert row["res_x"] == 0.25 and row["res_y"] == 0.25
+    assert (row["width"], row["height"]) == (4, 4)
+    assert row["west"] == -1971759.75 and row["north"] == -1136550.75
+    assert row["east"] == -1971759.75 + 4 * 0.25
+
+
+def test_inventory_reports_pixel_format(dem, ortho):
+    table = inventory([dem, ortho]).set_index("file")
+    assert table.loc["dem.tif", "bands"] == 1
+    assert table.loc["dem.tif", "dtype"] == "float32"
+    assert table.loc["dem.tif", "nodata"] == -9999
+    assert table.loc["dem.tif", "compression"] == "deflate"
+    assert table.loc["ortho.tif", "bands"] == 3
+    assert table.loc["ortho.tif", "compression"] == "none"
+    assert not table.loc["ortho.tif", "alpha"]
+
+
+def test_inventory_detects_alpha_band(tmp_path):
+    data = np.full((4, 4, 4), 200, dtype="uint8")
+    path = write_raster(tmp_path / "rgba.tif", data, nodata=0, photometric="rgb", alpha="yes")
+    assert inventory([path]).iloc[0]["alpha"]
+
+
+def test_inventory_reports_valid_pixel_percentage(dem, ortho):
+    table = inventory([dem, ortho]).set_index("file")
+    assert table.loc["dem.tif", "valid_pct"] == 50.0
+    assert table.loc["ortho.tif", "valid_pct"] == 100.0
+
+
+def test_inventory_reports_whether_file_is_cloud_optimized(dem):
+    row = inventory([dem]).iloc[0]
+    assert not row["tiled"]
+    assert row["overviews"] == 0
+
+
+def test_find_geotiffs_expands_folders_and_skips_other_files(tmp_path, dem, ortho):
+    (tmp_path / "dem.tif.aux.xml").write_text("<PAMDataset/>")
+    assert find_geotiffs([tmp_path]) == [dem, ortho]
