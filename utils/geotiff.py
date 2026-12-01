@@ -4,11 +4,13 @@ Used by the UAV products workflow (steps/uav_products.md). Command-line usage:
 
     uv run python -m utils.geotiff inventory path/to/DEM path/to/DOM --csv inventory.csv
     uv run python -m utils.geotiff cog raw_data/DEM/dem.tif frdr_data/IMA_20260718_DEM.tif
+    uv run python -m utils.geotiff footprints frdr_data/ frdr_data/footprints.geojson
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import warnings
 from pathlib import Path
 
@@ -19,6 +21,7 @@ from rasterio.enums import ColorInterp
 from rasterio.errors import NodataShadowWarning
 from rasterio.io import DatasetReader
 from rasterio.shutil import copy as gdal_copy
+from rasterio.warp import transform as transform_coords
 from rasterio.windows import Window
 
 # Longest side, in pixels, of the decimated mask used to estimate valid pixels.
@@ -32,6 +35,10 @@ COG_OPTIONS = {"compress": "DEFLATE", "predictor": "YES", "overview_resampling":
 # Number of rows compared at a time by `assert_same_pixels`, to keep memory low on large rasters
 # (512 rows of a 36 729-pixel-wide float32 DEM is about 75 MB).
 COMPARE_ROWS = 512
+
+# Points added along each edge of a bounding box before reprojecting it to longitude/latitude,
+# so the polygon follows the curved shape a straight projected edge takes in WGS 84.
+EDGE_POINTS = 16
 
 
 def valid_percentage(dataset: DatasetReader) -> float:
@@ -207,6 +214,79 @@ def to_cog(src: str | Path, dst: str | Path) -> Path:
     return dst
 
 
+def footprint(path: str | Path) -> dict:
+    """Return the bounding box of one raster as a GeoJSON polygon feature in WGS 84.
+
+    Parameters
+    ----------
+    path : str or Path
+        A georeferenced raster.
+
+    Returns
+    -------
+    dict
+        GeoJSON Feature whose geometry is the raster's full extent (NoData included),
+        as longitude/latitude in decimal degrees, and whose properties hold the file
+        name and its native CRS.
+    """
+    path = Path(path)
+    with rasterio.open(path) as dataset:
+        west, south, east, north = dataset.bounds
+        steps = np.linspace(0, 1, EDGE_POINTS, endpoint=False)
+        xs = np.concatenate([west + steps * (east - west), np.full(EDGE_POINTS, east),
+                             east - steps * (east - west), np.full(EDGE_POINTS, west)])
+        ys = np.concatenate([np.full(EDGE_POINTS, north), north - steps * (north - south),
+                             np.full(EDGE_POINTS, south), south + steps * (north - south)])
+        lons, lats = transform_coords(dataset.crs, "EPSG:4326", xs, ys)
+        crs = dataset.crs.to_string()
+    ring = [[round(lon, 7), round(lat, 7)] for lon, lat in zip(lons, lats)]
+    ring.append(ring[0])
+    return {
+        "type": "Feature",
+        "properties": {"file": path.name, "crs": crs},
+        "geometry": {"type": "Polygon", "coordinates": [ring]},
+    }
+
+
+def footprints(paths: list[str | Path], out: str | Path) -> Path:
+    """Write the bounding boxes of several rasters to one GeoJSON file in WGS 84.
+
+    Lets dataset users see at a glance which file covers which area. The collection's
+    `bbox` member ([west, south, east, north] in decimal degrees) gives the extent of
+    the whole dataset, e.g. for the bounding box in METADATA.yaml.
+
+    Parameters
+    ----------
+    paths : list of str or Path
+        Rasters to include, one feature each, in this order.
+    out : str or Path
+        Output GeoJSON path. Must not exist yet.
+
+    Returns
+    -------
+    Path
+        The written GeoJSON file.
+
+    Raises
+    ------
+    FileExistsError
+        If `out` already exists (outputs are never overwritten).
+    """
+    out = Path(out)
+    if out.exists():
+        raise FileExistsError(f"{out} already exists; delete it first if you want to rebuild it")
+    features = [footprint(path) for path in paths]
+    lons = [lon for f in features for lon, _ in f["geometry"]["coordinates"][0]]
+    lats = [lat for f in features for _, lat in f["geometry"]["coordinates"][0]]
+    collection = {
+        "type": "FeatureCollection",
+        "bbox": [min(lons), min(lats), max(lons), max(lats)],
+        "features": features,
+    }
+    out.write_text(json.dumps(collection, indent=1))
+    return out
+
+
 def main() -> None:
     """Run the command-line interface (see the module docstring)."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -220,6 +300,10 @@ def main() -> None:
     cog_cmd.add_argument("src", help="Source GeoTIFF.")
     cog_cmd.add_argument("dst", help="Output COG path (must not exist).")
 
+    footprints_cmd = commands.add_parser("footprints", help="Write file bounding boxes to a WGS 84 GeoJSON.")
+    footprints_cmd.add_argument("paths", nargs="+", help="GeoTIFF files or folders containing them.")
+    footprints_cmd.add_argument("out", help="Output GeoJSON path (must not exist).")
+
     args = parser.parse_args()
     if args.command == "inventory":
         table = inventory(find_geotiffs(args.paths))
@@ -228,6 +312,8 @@ def main() -> None:
             table.to_csv(args.csv, index=False)
     elif args.command == "cog":
         print(f"Verified COG written: {to_cog(args.src, args.dst)}")
+    elif args.command == "footprints":
+        print(f"Footprints written: {footprints(find_geotiffs(args.paths), args.out)}")
 
 
 if __name__ == "__main__":

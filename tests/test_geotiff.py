@@ -3,6 +3,7 @@
 Each test builds tiny GeoTIFFs on the fly, so no data file is needed.
 """
 
+import json
 from pathlib import Path
 
 import numpy as np
@@ -10,7 +11,7 @@ import pytest
 import rasterio
 from rasterio.transform import from_origin
 
-from utils.geotiff import assert_same_pixels, find_geotiffs, inventory, to_cog
+from utils.geotiff import assert_same_pixels, find_geotiffs, footprints, inventory, to_cog
 
 EPSG_3413 = "EPSG:3413"  # polar stereographic north, used by the Cambridge Bay UAV products
 
@@ -168,3 +169,33 @@ def test_assert_same_pixels_rejects_changed_georeferencing(tmp_path, dem):
     moved = write_raster(tmp_path / "moved.tif", data, nodata=-9999, origin=(0, 0))
     with pytest.raises(ValueError, match="transform"):
         assert_same_pixels(dem, moved)
+
+
+def test_footprints_writes_one_feature_per_file(tmp_path, dem, ortho):
+    out = footprints([dem, ortho], tmp_path / "footprints.geojson")
+    collection = json.loads(out.read_text())
+    assert collection["type"] == "FeatureCollection"
+    assert [f["properties"]["file"] for f in collection["features"]] == ["dem.tif", "ortho.tif"]
+
+
+def test_footprints_are_closed_polygons_in_wgs84(tmp_path, dem):
+    collection = json.loads(footprints([dem], tmp_path / "f.geojson").read_text())
+    ring = collection["features"][0]["geometry"]["coordinates"][0]
+    assert ring[0] == ring[-1]
+    for lon, lat in ring:  # the synthetic DEM sits near Cambridge Bay, Nunavut
+        assert -106 < lon < -104 and 69 < lat < 70
+
+
+def test_footprints_collection_bbox_covers_all_files(tmp_path, dem, ortho):
+    collection = json.loads(footprints([dem, ortho], tmp_path / "f.geojson").read_text())
+    west, south, east, north = collection["bbox"]
+    for feature in collection["features"]:
+        for lon, lat in feature["geometry"]["coordinates"][0]:
+            assert west <= lon <= east and south <= lat <= north
+
+
+def test_footprints_refuses_to_overwrite(tmp_path, dem):
+    existing = tmp_path / "f.geojson"
+    existing.write_text("{}")
+    with pytest.raises(FileExistsError):
+        footprints([dem], existing)
