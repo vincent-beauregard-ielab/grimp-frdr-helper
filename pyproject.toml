@@ -15,8 +15,19 @@ dependencies = [
     "jupyter-mcp-server>=0.4",
     "pyyaml>=6.0",
     "globus-sdk>=3.0",
+    "rasterio>=1.4.4",
 ]
 
 [tool.uv]
 # pyqt5-qt5 (pulled in by snowmicropyn) has no Windows wheel past 5.15.2.
 constraint-dependencies = ["pyqt5-qt5==5.15.2"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
+
+[tool.pytest.ini_options]
+# Lets tests import project modules as `from utils.geotiff import ...`.
+pythonpath = ["."]
+testpaths = ["tests"]
