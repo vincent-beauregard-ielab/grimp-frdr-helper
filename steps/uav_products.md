@@ -71,19 +71,29 @@ uav:
 
 ### 1. Scope Definition
 
-- **Check the input structure** against the table above. A missing required folder or an unknown folder is raised with the curator; if unresolved, it becomes a 🚩 item at Step 4. It does not stop the workflow.
-- Copy the folders into `raw_data/` as delivered. `raw_data/` is git-ignored; never rename or edit these files.
-- Set `dataset_type: uav_products` and add the `uav:` block to `METADATA.yaml`. Agree on the dataset ID with the curator.
-- **Elicitation:** ask the curator the questionnaire below. Record answers in `METADATA.yaml`; keep the unanswered ones in a list at the end of `artifacts/research.md` ("Open questions for the researcher"). They are carried to `DATA_PREPARATION.md` at Step 4.
+Read the files before asking anything: most survey facts are in `SURVEY_SETTINGS/`, `GNSS/` and the products themselves. The curator is only asked what the files cannot tell.
 
-| Topic | Questions |
-|---|---|
-| Survey | Site and area names (including local and Indigenous place names), what each product block or tile name refers to (e.g. "Hills", "Mount"), flight dates, pilot(s), purpose of the survey, ground conditions (snow-free? water levels? weather). |
-| Platform and sensor | Drone model; sensor; which sensor produced each product (e.g. orthomosaic from the LiDAR unit's RGB camera). |
-| Positioning | Base receiver; RTK or PPK; base occupation duration(s); PPP service; how the corrected base coordinates were entered in the processing software (reference frame, epoch, height type); ground control or check points, if any. |
-| Processing | Software and version; is the DEM a DTM (bare ground, after ground classification) or a DSM (top surface); interpolation and resolution choices; how orthomosaics were generated; merging, tiling or clipping and the tool used; any post-processing (e.g. what a `_corrected` file suffix means). |
-| Products | Horizontal CRS; vertical datum or geoid model of each DEM; units; meaning of NoData areas. |
-| Accuracy | Any accuracy assessment (checkpoints, comparison with other data), or "not assessed". |
+1. **Check the input structure** against the table above. A missing required folder or an unknown folder is raised with the curator; if unresolved, it becomes a 🚩 item at Step 4. It does not stop the workflow.
+2. **Copy** the folders into `raw_data/` as delivered. `raw_data/` is git-ignored; never rename or edit these files.
+3. **Read the evidence:**
+   - **Survey settings:** read every photo in `SURVEY_SETTINGS/` and transcribe the settings into `artifacts/survey_settings.md`: one table for the whole survey (setting, value, unit, source photo). If the photos show several routes or conflicting values, ask the curator.
+   - **GNSS:** for each PPP session (e.g. CSRS-PPP `.sum` file), record start and end time, duration, antenna, PPP service and version, estimated coordinates, reference frame and epoch, ellipsoidal height, orthometric height and geoid model, and the 95 % uncertainties.
+   - **Products:** run `uv run python -m utils.geotiff inventory raw_data/DEM raw_data/DOM --csv artifacts/inventory_raw.csv` (CRS, resolution, bands, NoData, extent). Look at file names for block or tile names.
+
+   Record the GNSS facts and the inventory in a first section of `artifacts/data_exploration.md` ("Evidence read at Scope"); Step 3 completes the file.
+4. **Confirm with the curator:** show a short table of the inferred facts (value and source file) and ask the curator to confirm or correct it. Flag ambiguities (e.g. photos showing "M350/M300 RTK" when only one aircraft flew).
+5. **Ask only what is still unknown**, using the "Ask the curator" column below. Record answers in `METADATA.yaml`. Questions the curator cannot answer go to a list at the end of `artifacts/data_exploration.md` ("Open questions for the researcher"); they are carried to `DATA_PREPARATION.md` at Step 4.
+6. Set `dataset_type: uav_products` and fill the `uav:` block in `METADATA.yaml`. Agree on the dataset ID with the curator.
+
+| Topic | Read from the files first | Ask the curator |
+|---|---|---|
+| Survey | Route or survey name (settings photos); approximate flight dates (GNSS session times). | Site and area names (including local and Indigenous place names); what each block or tile name refers to (e.g. "Hills", "Mount"); exact flight dates; pilot(s); purpose of the survey; ground conditions (snow-free? water levels? weather). |
+| Platform and sensor | Aircraft, sensor, LiDAR or photogrammetry mode, RGB colouring (settings photos). | Which sensor produced each product, when not obvious (e.g. orthomosaic from the LiDAR unit's RGB camera). |
+| Survey settings | Altitude and altitude mode, speed, overlaps, LiDAR return mode, sampling rate, scanning mode, planned GSD and point density (settings photos). | Only settings missing from the photos. |
+| Positioning | Base antenna, occupation durations, PPP service and version, base frame, epoch, heights, geoid model, uncertainties (PPP outputs). | RTK or PPK; how the corrected base coordinates were entered in the processing software (frame, epoch, height type); ground control or check points, if any. |
+| Processing | Software name, sometimes, in the GeoTIFF tags. | Software and version; DTM (bare ground, after ground classification) or DSM (top surface); interpolation and resolution choices; how orthomosaics were generated; merging, tiling or clipping and the tool used; any post-processing (e.g. what a `_corrected` file suffix means). |
+| Products | Horizontal CRS, resolution, bands, NoData value (inventory). | Vertical datum or geoid model of each DEM; meaning of NoData areas. |
+| Accuracy | PPP uncertainties of the base. | Any accuracy assessment of the products (checkpoints, comparison with other data), or "not assessed". |
 
 ### 2. Research
 
@@ -93,13 +103,13 @@ uav:
 
 ### 3. Explore Data
 
-Record everything in `artifacts/data_exploration.md`, except the survey settings (own file, below).
+Complete `artifacts/data_exploration.md`, started at Scope. The survey settings, GNSS facts and inventory are already recorded there and in `artifacts/survey_settings.md`; Step 3 goes deeper.
 
-- **Product inventory:** run `uv run python -m utils.geotiff inventory raw_data/DEM raw_data/DOM --csv artifacts/inventory_raw.csv` and paste the table. Note the CRS, resolution, band layout (alpha band?), NoData value, valid-pixel percentage and storage (tiled, overviews) of every product.
+- **Product details:** from the inventory, note for every product the band layout (alpha band?), valid-pixel percentage and storage (tiled, overviews).
 - **Coverage:** run `uv run python -m utils.geotiff footprints raw_data/DEM raw_data/DOM artifacts/footprints_raw.geojson`. Its `bbox` gives the WGS 84 bounding box for `METADATA.yaml`. Describe how products relate (e.g. one DEM covering all orthomosaic blocks).
-- **GNSS:** for each PPP session, record start and end time, duration, antenna, estimated coordinates, reference frame and epoch, ellipsoidal height, orthometric height and geoid model, and the 95 % uncertainties. Report warnings and errors from the PPP output.
-- **Survey settings:** read every photo in `SURVEY_SETTINGS/` and transcribe the settings into `artifacts/survey_settings.md`: one table for the whole survey (setting, value, unit, source photo). If the photos show several routes or conflicting values, ask the curator. Compare planned and delivered values (e.g. planned GSD 3.2 cm vs. delivered 25 cm pixels) and note differences for the README.
-- **Temporal extent:** flight dates from the curator, corroborated by the GNSS session times.
+- **GNSS warnings:** report warnings and errors from the PPP output (e.g. decimation, missing antenna calibrations, rejected files).
+- **Planned vs delivered:** compare the survey settings with the products (e.g. planned GSD 3.2 cm vs. delivered 25 cm pixels) and note differences for the README.
+- **Temporal extent:** flight dates from the curator, cross-checked against the GNSS session times.
 
 ### 4. Quality Control
 
